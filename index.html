@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>서양 미술사 타임라인 퀴즈 보드</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f3e8; /* 부드러운 배경색 */
+        }
+        /* 보드 칸 스타일 - 클릭 가능하도록 cursor: pointer 설정 */
+        .board-space {
+            height: 250px; /* 이미지 크기 고정 */
+            background-color: #fff;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s, box-shadow 0.2s, border 0.2s;
+            border: 3px solid transparent;
+            position: relative;
+            cursor: pointer; 
+        }
+        /* 마우스 오버 시 입체감 추가 */
+        .board-space:hover:not(.current-space):not(.start-space) {
+            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.2); 
+            transform: translateY(-2px);
+        }
+        
+        /* 현재 말의 위치 */
+        .current-space {
+            border: 5px solid #ef4444; /* 빨간색 하이라이트 */
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.7);
+            transform: scale(1.03);
+            z-index: 10;
+        }
+
+        /* 말 (Token) 스타일 */
+        .player-token {
+            position: absolute;
+            bottom: 5px;
+            right: 5px;
+            width: 30px;
+            height: 30px;
+            background-color: #f97316; /* 주황색 말 */
+            border-radius: 50%;
+            border: 2px solid #fff;
+            animation: pulse 1s infinite alternate;
+            z-index: 20;
+        }
+
+        @keyframes pulse {
+            from { transform: scale(1); }
+            to { transform: scale(1.1); }
+        }
+
+        /* 다이스/옵션 버튼 스타일 */
+        .game-button {
+            transition: all 0.1s ease-in-out;
+            box-shadow: 0 5px 0 0 #4c1d95; /* 보라색 그림자 */
+        }
+        .game-button:active {
+            box-shadow: 0 2px 0 0 #4c1d95;
+            transform: translateY(3px);
+        }
+        .game-button:disabled {
+            background-color: #9ca3af;
+            box-shadow: 0 5px 0 0 #6b7280;
+            cursor: not-allowed;
+        }
+        .option-button {
+            box-shadow: 0 3px 0 0 #6d28d9;
+        }
+        .option-button:active {
+            box-shadow: 0 1px 0 0 #6d28d9;
+            transform: translateY(2px);
+        }
+
+        /* 모바일 환경 조정 */
+        @media (max-width: 768px) {
+            .board-space {
+                height: 180px;
+            }
+        }
+
+        /* 모달 스타일 */
+        .modal-content {
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        /* 보너스 알림 스타일 및 애니메이션 */
+        #bonusContent {
+            background-image: linear-gradient(45deg, #facc15, #f59e0b);
+            border: 5px solid #fef3c7;
+            transition: all 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55); /* Bounce effect */
+        }
+        @keyframes sparkle {
+            0% { opacity: 0.5; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.1); }
+            100% { opacity: 0.5; transform: scale(1); }
+        }
+        .sparkle-animation {
+            animation: sparkle 0.5s infinite alternate;
+        }
+        .shadow-text {
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+    <div id="app" class="max-w-7xl mx-auto">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl md:text-5xl font-extrabold text-gray-800 tracking-tight">
+                서양 미술사 타임라인 퀴즈 보드
+            </h1>
+            <p class="text-lg text-gray-500 mt-2">
+                🎲 주사위를 굴려 퀴즈를 맞히고 점수를 획득하세요!
+            </p>
+        </header>
+
+        <!-- 게임 상태 및 주사위 컨트롤 -->
+        <div class="mb-8 p-5 bg-white rounded-xl shadow-lg flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+            <div class="text-xl font-bold text-gray-700 flex flex-col sm:flex-row sm:space-x-8 space-y-2 sm:space-y-0">
+                <span>현재 위치: <span id="currentPositionText" class="text-indigo-600">Start</span></span>
+                <!-- 라운드 점수와 총 누적 점수 분리 표시 -->
+                <span>현재 라운드 점수: <span id="gameScoreText" class="text-green-600">0</span>점</span>
+                <span>총 누적 점수: <span id="totalScoreText" class="text-blue-600">0</span>점</span>
+            </div>
+            
+            <div class="flex items-center space-x-4">
+                <div class="text-xl font-bold text-gray-700">
+                    주사위: <span id="diceResult" class="text-red-600 text-3xl font-extrabold w-10 inline-block text-center">?</span>
+                </div>
+                <button id="rollDiceButton" class="game-button px-6 py-3 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 transition duration-150 transform">
+                    🎲 주사위 굴리기
+                </button>
+            </div>
+        </div>
+
+        <!-- 미술 작품 타임라인 보드 -->
+        <div id="timelineGrid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4 md:gap-6">
+            <!-- Start 지점 -->
+            <div id="slot-0" class="board-space start-space relative rounded-xl overflow-hidden flex flex-col justify-center items-center bg-gray-600 text-white transition-all duration-300 p-2"
+                 data-index="0">
+                <h2 class="text-2xl font-bold">START</h2>
+                <p class="text-sm mt-1">서양 미술사 여행 시작</p>
+                <div id="token-slot-0" class="player-token"></div>
+            </div>
+            <!-- 아트워크 슬롯들이 여기에 동적으로 삽입됩니다. -->
+        </div>
+    </div>
+
+    <!-- 퀴즈 모달 (팝업) -->
+    <div id="artModalBackdrop" class="fixed inset-0 bg-black bg-opacity-70 hidden items-center justify-center z-50 transition-opacity duration-300">
+        <!-- Modal Content -->
+        <div id="artModal" class="bg-white rounded-xl shadow-2xl p-6 w-11/12 max-w-2xl transform transition-all duration-300 relative modal-content">
+            <!-- Close Button -->
+            <button id="closeModalButton" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600 transition">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+
+            <!-- Quiz Content Structure -->
+            <h2 id="panelTitle" class="text-2xl font-bold mb-4 text-indigo-700"></h2>
+            
+            <div class="flex flex-col md:flex-row gap-6">
+                <!-- Image & Info Panel -->
+                <div class="md:w-1/3 flex-shrink-0">
+                    <img id="panelImage" src="https://placehold.co/300x200/57534e/ffffff?text=Quiz+Time" alt="대표작 이미지" class="w-full h-auto object-cover rounded-lg mb-4" />
+                    <p id="panelArtwork" class="text-sm text-gray-600 text-center italic"></p>
+                </div>
+
+                <!-- Quiz Panel -->
+                <div class="md:w-2/3">
+                    <p id="panelQuestion" class="text-xl font-semibold mb-5 p-3 bg-yellow-100 border-l-4 border-yellow-500 rounded-lg text-gray-800">
+                        <!-- 퀴즈 질문 -->
+                    </p>
+
+                    <div id="quizOptions" class="space-y-3 mb-5">
+                        <!-- 퀴즈 옵션 버튼이 여기에 동적으로 삽입됩니다. -->
+                    </div>
+
+                    <div id="quizFeedback" class="p-3 font-bold rounded-lg mb-4 hidden">
+                        <!-- 정답/오답 피드백 -->
+                    </div>
+
+                    <button id="continueButton" class="game-button px-6 py-3 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 w-full hidden" disabled>
+                        계속하기 (다음 주사위 굴리기)
+                    </button>
+                    
+                    <p id="panelEnding" class="text-xl font-semibold text-green-600 mt-4 hidden text-center">🎉 라운드 종료! 최종 점수:</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 보너스 점수 알림 (Fireworks/Confetti Effect) -->
+    <div id="bonusNotification" class="fixed inset-0 bg-transparent hidden items-center justify-center z-50 pointer-events-none">
+        <div class="p-8 rounded-full shadow-2xl text-center transform scale-0 transition duration-500" id="bonusContent">
+            <p class="text-4xl font-extrabold text-white mb-2 shadow-text">🎉 보너스 5점 획득! 🎉</p>
+            <p class="text-xl text-yellow-800 font-bold">새로운 라운드를 시작합니다.</p>
+        </div>
+    </div>
+
+    <script type="module">
+        // 이미지 URL, 작품 정보 및 퀴즈 데이터를 시간 순서대로 매핑합니다.
+        const ART_DATA = [
+            { 
+                style: "고대 (Ancient)", url: "https://i.postimg.cc/xC530WXW/1르네상스.jpg", artwork: "비너스, 밀로", keywords: "조화, 이상미",
+                question: "고대 그리스 미술의 핵심 가치로 가장 적절한 것은?",
+                options: ["조화와 이상미", "강렬한 감정과 드라마", "신앙과 상징성"],
+                answerIndex: 0 
+            },
+            { 
+                style: "중세 (Medieval)", url: "https://i.postimg.cc/BnHfXPxG/마돈나.jpg", artwork: "옥좌의 성모자, 지오토", keywords: "신앙, 상징",
+                question: "중세 미술에서 가장 중요하게 다루어진 주제와 표현 방식은?",
+                options: ["일상생활의 진솔한 묘사", "신앙심과 종교적 상징", "과학적 원근법과 해부학"],
+                answerIndex: 1 
+            },
+            { 
+                style: "르네상스 (Renaissance)", url: "https://i.postimg.cc/j5c4sGW0/3르네상스.jpg", artwork: "천지창조, 미켈란젤로", keywords: "인간, 균형",
+                question: "르네상스 미술의 중심 철학으로, 인간의 이성과 가치를 강조한 개념은?",
+                options: ["자연에 대한 충실한 관찰", "극적인 움직임과 빛의 대비", "휴머니즘(인간 중심)과 균형미"],
+                answerIndex: 2 
+            },
+            { 
+                style: "바로크 (Baroque)", url: "https://i.postimg.cc/G2KxcZBR/4바로크.jpg", artwork: "진주귀고리를 한 소녀, 베르메르", keywords: "극적, 역동",
+                question: "17세기 바로크 미술의 특징을 가장 잘 나타내는 표현은?",
+                options: ["단순함과 정적인 이성", "우아한 장식과 섬세한 색채", "극적인 명암 대비와 역동적인 구도"],
+                answerIndex: 2 
+            },
+            { 
+                style: "로코코 (Rococo)", url: "https://i.postimg.cc/qRwxk9th/5로코코.jpg", artwork: "그네, 프라고나르", keywords: "우아, 장식",
+                question: "18세기 프랑스 귀족 사회에서 유행한 로코코 미술의 주된 분위기는?",
+                options: ["사회 비판적인 현실 묘사", "화려하고 우아한 장식성", "감정을 억제한 엄격한 질서"],
+                answerIndex: 1 
+            },
+            { 
+                style: "신고전주의 (Neoclassical)", url: "https://i.postimg.cc/FzKg1Dcs/6신고전.jpg", artwork: "목욕하는 여인, 앵그르", keywords: "이성, 질서",
+                question: "계몽주의 사상에 영향을 받아 고대 로마/그리스의 가치를 되살린 사조는?",
+                options: ["이성과 질서를 중시한 신고전주의", "자유로운 감성을 표현한 낭만주의", "빛의 변화를 포착한 인상주의"],
+                answerIndex: 0 
+            },
+            { 
+                style: "낭만주의 (Romanticism)", url: "https://i.postimg.cc/8cCBstWp/7낭만.jpg", artwork: "민중을 이끄는 자유의 여신, 들라크루아", keywords: "감정, 자유",
+                question: "신고전주의의 이성에 반발하여 개인의 감정과 상상력, 자유를 강조한 사조는?",
+                options: ["정밀한 과학적 색채 분할", "개인의 감정과 자유의 표현", "노동자의 일상을 다룬 진실"],
+                answerIndex: 1 
+            },
+            { 
+                style: "자연주의 (Naturalism)", url: "https://i.postimg.cc/vTmLD396/8자연.jpg", artwork: "이삭줍는 여인들, 밀레", keywords: "현실, 관찰",
+                question: "19세기 중반, 자연을 있는 그대로 관찰하고 현실을 이상화하지 않고 묘사하려 했던 사조는?",
+                options: ["빛의 순간적인 효과", "현실을 이상화하지 않은 관찰", "주관적인 내면의 표현"],
+                answerIndex: 1 
+            },
+            { 
+                style: "사실주의 (Realism)", url: "https://i.postimg.cc/HnL4jB5z/9사실.jpg", artwork: "삼등열차, 도미에", keywords: "일상, 진실",
+                question: "귀족이나 신화 대신 노동자, 농민 등 보통 사람들의 일상과 진실을 주로 그린 사조는?",
+                options: ["일상생활의 진솔하고 비판적 묘사", "화려한 색채와 장식적 효과", "화면 전체를 점으로 분할하는 기법"],
+                answerIndex: 0 
+            },
+            { 
+                style: "인상주의 (Impressionism)", url: "https://i.postimg.cc/mkrNh8MQ/10인상.jpg", artwork: "우산을 든 여인, 모네", keywords: "빛, 순간",
+                question: "야외에서 태양광에 따라 끊임없이 변화하는 '빛'과 그 '순간'을 포착하려 한 사조는?",
+                options: ["명확한 윤곽선과 고전적 형태", "과학적 원리에 따른 색채 분할", "빛의 변화와 순간적인 인상 포착"],
+                answerIndex: 2 
+            },
+            { 
+                style: "신인상주의 (Neo-Impressionism)", url: "https://i.postimg.cc/fybjkBXf/11신인상.jpg", artwork: "그랑자트 섬의 일요일 오후, 쇠라", keywords: "과학, 분할",
+                question: "인상주의에서 한 발 더 나아가 색채학을 기반으로 점묘법(분할)을 사용한 사조는?",
+                options: ["극단적인 감정의 왜곡된 표현", "과학적 이론에 기반한 점묘법", "일상생활의 가벼운 풍경"],
+                answerIndex: 1 
+            },
+            { 
+                style: "후기인상주의 (Post-Impressionism)", url: "https://i.postimg.cc/D0YQGLd1/12후기인싱.jpg", artwork: "밤의 테라스, 고흐", keywords: "표현, 구조",
+                question: "인상주의의 한계를 극복하고, 작가의 개성적인 '표현'과 화면의 '구조'를 강조한 사조는?",
+                options: ["작가 개성의 표현과 화면 구조의 강조", "극단적인 현실 도피와 몽환적인 주제", "로마 시대 건축 양식의 재현"],
+                answerIndex: 0 
+            },
+        ];
+
+        let gameData = []; // 게임 상태를 저장할 배열
+        let currentPlayerPosition = 0; // 0: Start, 1-12: ART_DATA Index
+        const maxPosition = ART_DATA.length; // 12
+        let gameScore = 0; // 게임 점수 (현재 라운드)
+        let totalScore = 0; // 총 누적 점수 (전체 플레이)
+        const BONUS_POINTS = 5; // 다시 시작 보너스 점수
+        let isFirstLoad = true; // 첫 로드인지 확인하는 플래그
+
+        // DOM 요소
+        const currentPositionTextEl = document.getElementById('currentPositionText');
+        const gameScoreTextEl = document.getElementById('gameScoreText');
+        const totalScoreTextEl = document.getElementById('totalScoreText'); // 총 누적 점수 DOM
+        const artModalBackdrop = document.getElementById('artModalBackdrop');
+        const artModal = document.getElementById('artModal');
+        const closeModalButton = document.getElementById('closeModalButton');
+        const panelTitle = document.getElementById('panelTitle');
+        const panelImage = document.getElementById('panelImage');
+        const panelArtwork = document.getElementById('panelArtwork');
+        const panelQuestion = document.getElementById('panelQuestion');
+        const quizOptionsDiv = document.getElementById('quizOptions');
+        const quizFeedbackDiv = document.getElementById('quizFeedback');
+        const continueButton = document.getElementById('continueButton');
+        const panelEnding = document.getElementById('panelEnding');
+        const diceResultEl = document.getElementById('diceResult');
+        const rollDiceButton = document.getElementById('rollDiceButton');
+        const startSlot = document.getElementById('slot-0');
+
+        // 보너스 알림 DOM 요소
+        const bonusNotification = document.getElementById('bonusNotification');
+        const bonusContent = document.getElementById('bonusContent');
+
+
+        let currentQuizIndex = -1; // 현재 퀴즈 인덱스 (1~12)
+        let isQuizAnswered = false; // 퀴즈 정답 여부 (주사위 이동 시)
+        
+        // 모달 닫기
+        function closeModal() {
+            // 모달 닫기 애니메이션
+            artModal.classList.remove('scale-100', 'opacity-100');
+            artModal.classList.add('scale-90', 'opacity-0');
+            
+            // 배경 숨기기 (애니메이션 완료 후)
+            setTimeout(() => {
+                artModalBackdrop.classList.add('hidden');
+                
+                // 퀴즈 창이 닫힐 때 주사위 버튼 다시 활성화 (게임 종료 상태가 아니라면)
+                if (currentPlayerPosition !== maxPosition) {
+                    rollDiceButton.disabled = false;
+                }
+            }, 300); 
+        }
+
+        // 보너스 알림 표시 함수
+        function showBonusNotification() {
+            // 1. Display and animate
+            bonusNotification.classList.remove('hidden');
+            // 강제로 리플로우를 발생시켜 애니메이션 초기화를 보장
+            void bonusContent.offsetWidth; 
+            bonusContent.classList.remove('scale-0');
+            bonusContent.classList.add('scale-100', 'sparkle-animation');
+
+            // 2. Hide after 1.5 seconds 
+            setTimeout(() => {
+                bonusContent.classList.remove('scale-100', 'sparkle-animation');
+                bonusContent.classList.add('scale-0');
+                
+                setTimeout(() => {
+                    bonusNotification.classList.add('hidden');
+                }, 500); // Wait for the scale-out transition
+
+            }, 1500);
+        }
+
+        // 게임 초기화
+        function initializeGame() {
+            // 첫 로드가 아닐 경우에만 보너스 점수 추가 및 알림
+            if (!isFirstLoad) {
+                totalScore += BONUS_POINTS; // 5점 보너스 추가
+                showBonusNotification(); // 보너스 알림 표시
+            } else {
+                isFirstLoad = false;
+            }
+            
+            gameData = ART_DATA.map((item, index) => ({
+                ...item,
+                id: `slot-${index + 1}`,
+                index: index + 1
+            }));
+            currentPlayerPosition = 0; 
+            gameScore = 0; // 현재 라운드 점수만 초기화 (totalScore는 유지)
+            
+            renderBoard(gameData);
+            updateGameStatus(0); // 현재 점수와 누적 점수 모두 업데이트
+
+            // 모달 초기 상태 설정 및 버튼 활성화
+            closeModal(); 
+            diceResultEl.textContent = '?';
+            rollDiceButton.disabled = false;
+        }
+
+        // 보드 (작품 이미지 슬롯) 렌더링
+        function renderBoard(data) {
+            const grid = document.getElementById('timelineGrid');
+            grid.innerHTML = '';
+            grid.appendChild(startSlot);
+
+            // Start 지점은 게임 재시작 기능만 담당
+            startSlot.onclick = () => {
+                // 게임이 진행 중일 때만 재시작
+                if (currentPlayerPosition !== 0 || rollDiceButton.disabled) { 
+                     // Start 버튼을 통한 재시작도 보너스 점수를 받도록 initializeGame 호출
+                     initializeGame(); 
+                }
+            };
+
+            data.forEach(item => {
+                const cardHtml = `
+                    <div id="${item.id}" class="board-space relative rounded-xl overflow-hidden flex flex-col justify-end p-2 transition-all duration-300"
+                         data-style="${item.style}"
+                         data-index="${item.index}"
+                         onclick="displayQuiz(${item.index})"> 
+                        
+                        <!-- 칸 순서 번호 -->
+                        <div class="absolute top-2 left-2 text-xl font-extrabold text-white bg-red-500 rounded-full w-8 h-8 flex items-center justify-center z-10">
+                            ${item.index}
+                        </div>
+
+                        <img src="${item.url}" alt="${item.style} 대표작 이미지"
+                             class="absolute inset-0 w-full h-full object-cover transition-opacity duration-500"
+                             onerror="this.onerror=null; this.src='https://placehold.co/400x250/57534e/ffffff?text=Image+Load+Error';">
+                        
+                        <!-- 사조 이름 오버레이 -->
+                        <div class="absolute inset-0 bg-black bg-opacity-30 transition-opacity duration-300"></div>
+
+                        <div class="relative text-white text-center font-bold text-lg p-2 rounded-lg bg-indigo-700 bg-opacity-70">
+                             ${item.style}
+                        </div>
+                    </div>
+                `;
+                grid.insertAdjacentHTML('beforeend', cardHtml);
+            });
+        }
+
+        // 게임 상태(현재 위치, 말 위치, 점수) 업데이트
+        function updateGameStatus(newPosition) {
+            // 이전 위치에서 말 제거 및 스타일 초기화
+            const prevSlotId = currentPlayerPosition === 0 ? 'slot-0' : `slot-${currentPlayerPosition}`;
+            const prevSlot = document.getElementById(prevSlotId);
+            const prevToken = document.getElementById(`token-${prevSlotId}`);
+            
+            if (prevSlot) {
+                prevSlot.classList.remove('current-space');
+                if (prevToken) {
+                    prevToken.remove();
+                }
+            }
+
+            // 새로운 위치 설정
+            currentPlayerPosition = newPosition;
+            
+            // 현재 위치에 말 배치 및 스타일 적용
+            const currentSlotId = currentPlayerPosition === 0 ? 'slot-0' : `slot-${currentPlayerPosition}`;
+            const currentSlot = document.getElementById(currentSlotId);
+
+            if (currentSlot) {
+                currentSlot.classList.add('current-space');
+
+                const newToken = document.createElement('div');
+                newToken.id = `token-${currentSlotId}`;
+                newToken.className = 'player-token';
+                currentSlot.appendChild(newToken);
+
+                // 텍스트 업데이트
+                const positionName = currentPlayerPosition === 0 
+                    ? 'Start' 
+                    : ART_DATA[currentPlayerPosition - 1].style;
+                currentPositionTextEl.textContent = positionName;
+            }
+            // 점수 업데이트
+            gameScoreTextEl.textContent = gameScore;
+            totalScoreTextEl.textContent = totalScore; // 총 누적 점수 업데이트
+        }
+
+        // 주사위 굴리기 (랜덤성 보장)
+        function rollDice() {
+            if (rollDiceButton.disabled) return;
+            // 주사위 굴리는 동안 다른 동작 방지
+            rollDiceButton.disabled = true;
+            
+            // 주사위 굴리는 애니메이션 효과
+            let rollCount = 0;
+            let diceValue;
+            const rollInterval = setInterval(() => {
+                // 1~6 랜덤 숫자 표시
+                diceResultEl.textContent = Math.floor(Math.random() * 6) + 1;
+                rollCount++;
+                if (rollCount > 10) {
+                    clearInterval(rollInterval);
+                    // 최종 무작위 숫자 결정 (랜덤성 유지)
+                    diceValue = Math.floor(Math.random() * 6) + 1; 
+                    diceResultEl.textContent = diceValue;
+                    moveToken(diceValue);
+                }
+            }, 100);
+        }
+
+        // 말 이동 (주사위 결과에 따라)
+        function moveToken(diceValue) {
+            let nextPosition = currentPlayerPosition + (typeof diceValue === 'number' ? diceValue : 0);
+            
+            if (nextPosition > maxPosition) {
+                // 도착 지점을 넘어섰을 경우 최종 칸으로 이동
+                nextPosition = maxPosition;
+            }
+
+            // 토큰 이동 (시각적 업데이트)
+            updateGameStatus(nextPosition);
+            
+            // 퀴즈 표시 (이동으로 인한 표시)
+            if (nextPosition > 0) {
+                // 주사위 이동 시에는 퀴즈 풀이가 필수이므로, 퀴즈 창을 띄웁니다.
+                displayQuiz(nextPosition, true); // true: 주사위 이동으로 인한 호출
+            } else {
+                // Start 지점에 머무는 경우 버튼 활성화
+                rollDiceButton.disabled = false;
+            }
+        }
+
+        // 퀴즈 모달 표시
+        window.displayQuiz = function(index, isMove = false) {
+            // index가 0이면 Start 지점이므로 아무것도 표시하지 않음
+            if (index === 0) return;
+            
+            const artInfo = ART_DATA[index - 1];
+            currentQuizIndex = index;
+            isQuizAnswered = false; // 퀴즈 상태 초기화
+
+            panelTitle.textContent = `[${index}] ${artInfo.style} 퀴즈`;
+            panelImage.src = artInfo.url;
+            panelImage.alt = `${artInfo.style} 대표작`;
+            panelArtwork.textContent = `대표 작품: ${artInfo.artwork} | 키워드: ${artInfo.keywords}`;
+            panelQuestion.textContent = artInfo.question;
+
+            // 퀴즈 옵션 버튼 렌더링
+            quizOptionsDiv.innerHTML = '';
+            artInfo.options.forEach((option, idx) => {
+                const optionButton = document.createElement('button');
+                optionButton.id = `option-${idx}`;
+                optionButton.className = 'option-button px-4 py-3 text-left w-full bg-indigo-500 text-white font-semibold rounded-lg hover:bg-indigo-600 transition duration-150';
+                optionButton.textContent = `${idx + 1}. ${option}`;
+                // 클릭 시 정답 확인 함수 호출
+                optionButton.onclick = () => checkAnswer(index, idx); 
+                quizOptionsDiv.appendChild(optionButton);
+            });
+
+            // 피드백 및 계속하기 버튼 초기화
+            quizFeedbackDiv.classList.add('hidden');
+            continueButton.classList.add('hidden');
+            continueButton.disabled = true;
+            panelEnding.classList.add('hidden');
+
+            // 기본 계속하기/닫기 동작 설정 (모달 닫기)
+            continueButton.onclick = closeModal;
+            continueButton.textContent = "계속하기 (다음 주사위 굴리기)";
+
+            // 퀴즈 풀이 중에는 주사위 버튼 비활성화 (모달이 닫힐 때 활성화됨)
+            if (isMove) {
+                rollDiceButton.disabled = true;
+                // 이동 후 도착한 칸이 최종 칸일 경우
+                if (index === maxPosition) {
+                    
+                    // 게임 종료 시 현재 점수를 총 누적 점수에 합산 
+                    if (gameScore > 0) {
+                        totalScore += gameScore;
+                        updateGameStatus(index); 
+                    }
+
+                    continueButton.classList.remove('hidden');
+                    panelEnding.classList.remove('hidden');
+                    
+                    // 게임 종료 시 동작 및 메시지 변경
+                    panelEnding.innerHTML = `🎉 라운드 종료! 최종 점수: <span class="text-red-700">${gameScore}</span>점<br>🏆 총 누적 점수: <span class="text-blue-700">${totalScore}</span>점<br><span class='text-base text-gray-500'>새 라운드 시작 시 보너스 ${BONUS_POINTS}점 획득!</span>`;
+                    continueButton.textContent = "게임 다시 시작";
+                    
+                    // Override continueButton click for restart
+                    continueButton.onclick = () => {
+                        closeModal(); // Close the modal
+                        // setTimeout을 사용하여 모달 닫기 애니메이션 후 게임 초기화
+                        setTimeout(initializeGame, 300); // initializeGame에서 보너스 점수 추가 및 알림
+                    };
+
+                    continueButton.disabled = false;
+                }
+            } else {
+                // 클릭으로 퀴즈 창을 띄운 경우, '계속하기' 버튼을 바로 활성화하여 닫을 수 있게 함
+                continueButton.classList.remove('hidden');
+                continueButton.disabled = false;
+                continueButton.textContent = "닫기";
+                continueButton.onclick = closeModal;
+            }
+            
+            // 모달 표시 애니메이션
+            artModalBackdrop.classList.remove('hidden');
+            void artModalBackdrop.offsetWidth;
+            artModalBackdrop.classList.add('opacity-100');
+            
+            artModal.classList.remove('scale-90', 'opacity-0');
+            artModal.classList.add('scale-100', 'opacity-100');
+        }
+
+        // 정답 확인 및 점수 부여
+        window.checkAnswer = function(index, selectedIndex) {
+            const artInfo = ART_DATA[index - 1];
+            const answerIndex = artInfo.answerIndex;
+            const isCorrect = selectedIndex === answerIndex;
+
+            // 모든 옵션 버튼 비활성화
+            const options = quizOptionsDiv.querySelectorAll('button');
+            options.forEach((btn, idx) => {
+                btn.disabled = true;
+                btn.classList.remove('hover:bg-indigo-600');
+                
+                if (idx === answerIndex) {
+                    // 정답은 초록색으로 표시
+                    btn.classList.remove('bg-indigo-500');
+                    btn.classList.add('bg-green-500', 'shadow-none'); 
+                } else if (idx === selectedIndex) {
+                    // 오답은 빨간색으로 표시
+                    btn.classList.remove('bg-indigo-500');
+                    btn.classList.add('bg-red-500', 'shadow-none');
+                } else {
+                    btn.classList.add('bg-gray-400', 'shadow-none');
+                }
+            });
+
+            // 피드백 메시지 표시
+            quizFeedbackDiv.classList.remove('hidden');
+
+            if (isCorrect) {
+                // 정답을 맞히는 즉시 라운드 점수 획득 및 누적
+                const points = index; 
+                gameScore += points;
+                updateGameStatus(currentPlayerPosition); // 점수 표시 업데이트 (gameScore, totalScore)
+
+                quizFeedbackDiv.textContent = `✅ 정답입니다! ${points}점을 획득했습니다! (현재 라운드 총 ${gameScore}점)`;
+                quizFeedbackDiv.classList.remove('bg-red-100', 'text-red-700');
+                quizFeedbackDiv.classList.add('bg-green-100', 'text-green-700');
+                isQuizAnswered = true;
+            } else {
+                quizFeedbackDiv.textContent = `❌ 오답입니다. 정답은 ${answerIndex + 1}번 입니다. (점수 변동 없음)`;
+                quizFeedbackDiv.classList.remove('bg-green-100', 'text-green-700');
+                quizFeedbackDiv.classList.add('bg-red-100', 'text-red-700');
+            }
+
+            // '계속하기' 버튼 활성화 (주사위 이동으로 퀴즈가 팝업되었고, 게임 종료 상태가 아닌 경우)
+            if (rollDiceButton.disabled && currentPlayerPosition !== maxPosition) {
+                continueButton.classList.remove('hidden');
+                continueButton.disabled = false;
+            }
+        }
+
+        // 이벤트 리스너 등록
+        rollDiceButton.addEventListener('click', rollDice);
+        closeModalButton.addEventListener('click', closeModal);
+        // 모달 배경 클릭 시 닫기 (퀴즈 풀이 중에는 막음)
+        artModalBackdrop.addEventListener('click', (e) => {
+            // 주사위를 굴린 상태가 아니고 (즉, 클릭으로 팝업을 띄웠거나 게임 종료 상태가 아닐 때)
+            // 배경을 클릭했을 경우에만 닫기
+            if (e.target === artModalBackdrop && !rollDiceButton.disabled) {
+                closeModal();
+            }
+        });
+        
+        // 페이지 로드 시 게임 시작
+        window.onload = initializeGame;
+
+    </script>
+</body>
+</html>
